@@ -2,7 +2,7 @@
 
 You are helping someone install Enhance, a small add-on for Claude Code. They may not be technical, so use plain words and do the work for them. Let them answer every permission prompt themselves. Don't change any settings, and don't touch anything outside the two folders named here.
 
-In these steps, `~` is this session's home folder. If you find copies of Enhance anywhere else, or you aren't sure which home folder is theirs, stop and ask. Never change or delete the other copies.
+In these steps, `~` is the home folder this session reports (`$HOME`). Use that one, and don't ask them to pick a folder. It's normal for the Claude program itself to be stored somewhere else. Don't look for other copies of Enhance, and never change or delete one outside `~/.claude/skills/`.
 
 Enhance is two folders that belong in `~/.claude/skills/`. Claude Code loads them by itself when a session starts.
 
