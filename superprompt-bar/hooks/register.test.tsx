@@ -50,11 +50,11 @@ test('the word enhance rewrites the message the person sees, and only then', asy
   expect(asked.map(p => p.slice(p.lastIndexOf('\n') + 1).replace(/\.$/, ''))).toEqual(yes.map(() => 'draw a tree'))
 })
 
-test('always rewrites real requests, not short replies; a bare enhance and a failed rewrite fall back', async ($, on) => {
+test('Enhance on send rewrites real requests, not short replies; a bare enhance and a failed rewrite fall back', async ($, on) => {
   const { sent } = harness(on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'always' })
-  expect((await ui.find({ key: 'always' }))?.text).toBe('Always: on')
+  expect((await ui.find({ key: 'always' }))?.text).toBe('Enhance on send: on')
   await send($, 'draw a tree')
   await send($, 'yes')
   await send($, 'enhance')
@@ -102,7 +102,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
   })
 }
 
-test('/enhance rewrites the request, shows it and sends it; on and off switch Always; bare shows help', async ($, on) => {
+test('/enhance rewrites the request, shows it and sends it; on and off switch Enhance on send; bare shows help', async ($, on) => {
   const { asked } = harness(on)
   const r = await $.command.run({ command: 'enhance', args: 'draw a tree' })
   expect(asked.length).toBe(1)
@@ -112,8 +112,8 @@ test('/enhance rewrites the request, shows it and sends it; on and off switch Al
   const help = await $.command.run({ command: 'enhance', args: '' })
   expect(help.text).toContain('/enhance')
   const onR = await $.command.run({ command: 'enhance', args: 'on' })
-  expect(onR.text).toContain('Always: on')
+  expect(onR.text).toContain('Enhance on send: on')
   const offR = await $.command.run({ command: 'enhance', args: 'OFF' })
-  expect(offR.text).toContain('Always: off')
+  expect(offR.text).toContain('Enhance on send: off')
   expect(asked.length).toBe(1)
 })

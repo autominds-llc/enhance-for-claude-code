@@ -13,7 +13,7 @@ const pending = atom({ plugin: 'superprompt-bar', key: 'pending' } as const, '')
 // Only messages a person sent. Task notices, schedules and other sessions pass untouched.
 const FROM_PERSON = new Set(['composer', 'bridge', 'sdk'])
 
-// "yes", "go ahead": in Always, answers like these have nothing to upgrade. "draw a tree" does.
+// "yes", "go ahead": with Enhance on send, answers like these have nothing to upgrade. "draw a tree" does.
 const MIN_WORDS = 3
 
 // Says "enhance" to the mod, not as part of the task: "enhance: draw a tree", "draw a tree, enhance",
@@ -59,10 +59,11 @@ async function rewrite($: EngineInterface, rough: string): Promise<string | unde
   return text.length > 0 ? text : undefined
 }
 
+// The person sees this as "Enhance on send". The saved key and mode stay 'always' so updating keeps their choice.
 async function setAlways($: EngineInterface, to: Mode) {
   await update($, mode, () => to)
   await $.store.set('always', to === 'always')
-  $.ui.toast(to === 'always' ? '⚡ Enhance: every request is upgraded before it is sent' : '⚡ Enhance: off')
+  $.ui.toast(to === 'always' ? '⚡ Enhance on send: on. Pressing send now rewrites your message first.' : '⚡ Enhance on send: off')
 }
 
 async function enhanceDraft($: EngineInterface) {
@@ -106,7 +107,8 @@ async function enhanceDraft($: EngineInterface) {
 }
 
 const HELP = `⚡ /enhance <your request>   rewrites it into an expert prompt, shows it, and sends it
-⚡ /enhance on | off         turns Always on or off (Always is now: %s)
+⚡ /enhance on | off         switches "Enhance on send" (now: %s)
+When that's on, pressing send rewrites your message first.
 You can also add the word "enhance" to the start or end of any message.`
 
 async function sendPending($: EngineInterface) {
@@ -148,7 +150,7 @@ export const register: Register = on => {
     if (word === 'on' || word === 'off') {
       await setAlways($, word === 'on' ? 'always' : 'off')
 
-      return { text: word === 'on' ? '⚡ Always: on. Every request is upgraded before it is sent.' : '⚡ Always: off.', isTextDisplayOnly: true }
+      return { text: word === 'on' ? '⚡ Enhance on send: on. Pressing send now rewrites messages of three words or more first.' : '⚡ Enhance on send: off.', isTextDisplayOnly: true }
     }
 
     if (args.length === 0) {
@@ -241,7 +243,7 @@ export const register: Register = on => {
     const { Box, Button, Text } = $.ui.resolve(e)
 
     return (
-      <Box>
+      <Box flexWrap="wrap">
         <Text dimColor={now === 'off'}>⚡ </Text>
         <Button
           key="draft"
@@ -252,7 +254,7 @@ export const register: Register = on => {
         <Text> </Text>
         <Button
           key="always"
-          label={now === 'always' ? 'Always: on' : 'Always: off'}
+          label={now === 'always' ? 'Enhance on send: on' : 'Enhance on send: off'}
           variant={now === 'always' ? 'primary' : 'secondary'}
           onPress={() => setAlways($, now === 'always' ? 'off' : 'always')}
         />

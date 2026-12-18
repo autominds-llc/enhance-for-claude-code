@@ -76,6 +76,6 @@ Follow the same steps. Section 2 covers the copy that's already there.
 
 ## Remove
 
-1. If they have Always on, ask them to type `/enhance off` first.
+1. If "Enhance on send" is on, ask them to type `/enhance off` first.
 2. Show the full paths of `superprompt` and `superprompt-bar` in `~/.claude/skills/` and ask if you can delete those two folders. After a yes, delete only those.
 3. Leave `~/.claude/superprompt/` alone if it exists, and tell them it's there. It holds preferences Enhance saved for them. Delete it only if they ask you to in a separate message.
