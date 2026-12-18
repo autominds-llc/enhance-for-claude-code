@@ -1,0 +1,8 @@
+{
+  "name": "superprompt-bar",
+  "version": "0.4.0",
+  "description": "Rewrites your prompt into an expert-level one before it is sent: type /enhance, say enhance in a message, press Enhance draft, or turn on Always",
+  "author": { "name": "AutoMinds LLC" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
