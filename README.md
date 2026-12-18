@@ -19,7 +19,7 @@ Type a rough request, and Enhance rewrites it into a detailed prompt and sends t
 Open Claude Code on your own computer (it's the **Code** tab in the Claude desktop app, set to **Local**) and paste this:
 
 ```
-Install Enhance from https://github.com/OWNER/enhance-for-claude-code by following its INSTALL.md, and check that it works.
+Install Enhance from https://github.com/autominds-llc/enhance-for-claude-code by following its INSTALL.md, and check that it works.
 ```
 
 Claude tells you what it will add and waits for your yes. It takes a few minutes. Then open a new session and type `/enhance`.
@@ -43,6 +43,6 @@ Each rewrite uses some of your own Claude usage.
 
 - **Install by hand:** download [Enhance-0.4.0.zip](Enhance-0.4.0.zip) and open the README inside. You need Claude Code 2.1.287 or later.
 - **Update:** paste the install line again.
-- **Remove:** tell Claude "Remove Enhance by following the INSTALL.md at https://github.com/OWNER/enhance-for-claude-code".
+- **Remove:** tell Claude "Remove Enhance by following the INSTALL.md at https://github.com/autominds-llc/enhance-for-claude-code".
 
-Made by AutoMinds LLC, free under the [MIT license](LICENSE). More of our tools: LINK-GOES-HERE
+Made by AutoMinds LLC, free under the [MIT license](LICENSE).

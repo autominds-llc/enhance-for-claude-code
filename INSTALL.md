@@ -30,7 +30,7 @@ Then ask one yes-or-no question and stop until they answer. If they say no, chan
 
 ## 3. Install
 
-1. Get the files. If you were given a folder on this computer, use that. Otherwise download https://github.com/OWNER/enhance-for-claude-code/archive/refs/heads/main.zip to a new temporary folder and unzip it.
+1. Get the files. If you were given a folder on this computer, use that. Otherwise download https://github.com/autominds-llc/enhance-for-claude-code/archive/refs/heads/main.zip to a new temporary folder and unzip it.
 2. If an older copy is there and they said yes to replacing it, move it to a new folder named `~/enhance-backup-` plus today's date. If that name is taken, add a number. Don't leave the backup inside `skills`, because Claude Code would load it too.
 3. Copy both folders in, using these commands so each one lands under its own name. Run them only when the two folders aren't in `skills` (step 2 moves old ones out). Replace `FILES` with the folder that holds the new copies.
 
