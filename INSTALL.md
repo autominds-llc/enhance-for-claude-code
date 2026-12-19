@@ -25,6 +25,7 @@ Tell them, in a few lines:
 - Claude Code may ask for their permission when you add the files to `.claude/skills`. That's its normal safety check, and they can approve it if they're happy to go ahead
 - each rewrite uses some of their own Claude usage
 - `/enhance` sends the rewritten prompt without a chance to edit it
+- about once a day, Enhance checks GitHub for a newer version and tells them once if there is one. It sends nothing about them and never updates itself. They can type `/enhance updates off` to stop the check
 - if either folder is already there, which version it is (see `superprompt-bar/.claude-plugin/plugin.json`), and that you'd move it to a backup folder before adding the new one
 
 Then ask one yes-or-no question and stop until they answer. If they say no, change nothing.
@@ -72,7 +73,7 @@ It won't work in the current session, because add-ons load when a session starts
 
 ## Update
 
-Follow the same steps. Section 2 covers the copy that's already there.
+Follow the same steps. Section 2 covers the copy that's already there. Their "Enhance on send" choice is saved somewhere else, so it's kept.
 
 ## Remove
 

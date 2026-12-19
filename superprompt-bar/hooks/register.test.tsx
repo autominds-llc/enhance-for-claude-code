@@ -117,3 +117,139 @@ test('/enhance rewrites the request, shows it and sends it; on and off switch En
   expect(offR.text).toContain('Enhance on send: off')
   expect(asked.length).toBe(1)
 })
+
+const LINE = 'Install Enhance from https://github.com/autominds-llc/enhance-for-claude-code by following its INSTALL.md, and check that it works.'
+const DAY = 24 * 60 * 60 * 1000
+const NEXT = { version: '0.4.3', note: 'rewrites are shorter.' }
+
+// A copy at 0.4.2 whose web file answers `web` (a string is sent as is; undefined is no internet).
+function updates(on: any, web: unknown, start: Record<string, unknown> = {}, env: Record<string, string> = {}) {
+  const clock = mock.clock(on, { now: 100 * DAY })
+  mock.env(on, env)
+  const saved = new Map<string, unknown>(Object.entries(start))
+  const urls: string[] = []
+  const toasts: string[] = []
+  const box = { text: '' }
+  on('store.get', (_: unknown, e: any) => ({ value: saved.get(e.key) }))
+  on('store.set', (_: unknown, e: any) => {
+    saved.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('fs.read', () => ({ value: '{ "version": "0.4.2" }' }))
+  on('http.fetch', (_: unknown, e: any) => {
+    urls.push(e.url)
+    return web === undefined
+      ? { deny: 'no internet' }
+      : { value: { status: 200, ok: true, headers: {}, text: typeof web === 'string' ? web : JSON.stringify(web) } }
+  })
+  on('ui.toast', (_: unknown, e: any) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('prompt.read', () => ({ value: { text: box.text, cursor: 0 } }))
+  on('prompt.fill', (_: unknown, e: any) => {
+    box.text = e.text
+    return { isFilled: true, text: e.text, cursor: 0 }
+  })
+  return { clock, saved, urls, toasts, box }
+}
+
+for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+  test(`a newer version shows one line; Get it fills the box and sends nothing: ${surface}`, async ($, on) => {
+    const u = updates(on, NEXT)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ key: 'update' })).toBeUndefined()
+    await u.clock.advance(1000)
+    expect(await ui.find({ type: 'Text', text: /Enhance 0\.4\.3 is out: rewrites are shorter\./ })).toBeDefined()
+    expect(await ui.find({ key: 'always' })).toBeDefined()
+    expect(u.urls).toEqual(['https://raw.githubusercontent.com/autominds-llc/enhance-for-claude-code/main/latest.json'])
+    await ui.press({ key: 'update' })
+    expect(u.box.text).toBe(LINE)
+    expect(await ui.find({ key: 'update' })).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('Get it never writes over a draft', async ($, on) => {
+  const u = updates(on, NEXT)
+  u.box.text = 'my draft'
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await u.clock.advance(1000)
+  await ui.press({ key: 'update' })
+  expect(u.box.text).toBe('my draft')
+  expect(await ui.find({ key: 'update' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Skip hides that version everywhere', async ($, on) => {
+  const u = updates(on, NEXT)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await u.clock.advance(1000)
+  await ui.press({ key: 'skip' })
+  expect(await ui.find({ key: 'skip' })).toBeUndefined()
+  expect(u.saved.get('skipped')).toBe('0.4.3')
+  expect((await $.command.run({ command: 'enhance', args: '' }) as any).text).not.toContain('is out')
+  await ui.unmount()
+})
+
+// [what, web answer, saved before, environment, web requests, line shown]
+const QUIET: [string, unknown, Record<string, unknown>, Record<string, string>, number, boolean][] = [
+  ['the version they already heard about', NEXT, { told: '0.4.3' }, {}, 1, false],
+  ['a skipped version', NEXT, { skipped: '0.4.3' }, {}, 1, false],
+  ['a version after the skipped one', { version: '0.5.0', note: '' }, { skipped: '0.4.3', told: '0.4.3' }, {}, 1, true],
+  ['the same version', { version: '0.4.2', note: 'x' }, {}, {}, 1, false],
+  ['an older version', { version: '0.3.9', note: 'x' }, {}, {}, 1, false],
+  ['0.4.10, newer than 0.4.2', { version: '0.4.10', note: 'x' }, {}, {}, 1, true],
+  ['no internet', undefined, {}, {}, 1, false],
+  ['a broken file', '<html>not json', {}, {}, 1, false],
+  ['a file with no real version', { version: 'run this now', note: 'x' }, {}, {}, 1, false],
+  ['updates off', NEXT, { updates: false }, {}, 0, false],
+  ['a check earlier today', NEXT, { checkedAt: 100 * DAY - 60000 }, {}, 0, false],
+  ['a check yesterday', NEXT, { checkedAt: 99 * DAY }, {}, 1, true],
+  ['Claude told to skip extra web traffic', NEXT, {}, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, 0, false],
+]
+for (const [what, web, start, env, requests, isShown] of QUIET) {
+  test(`update check, ${what}: ${requests} web request(s), ${isShown ? 'one line' : 'quiet'}`, async ($, on) => {
+    const u = updates(on, web, start, env)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await u.clock.advance(1000)
+    expect(u.urls.length).toBe(requests)
+    expect((await ui.find({ key: 'update' })) !== undefined).toBe(isShown)
+    expect(await ui.find({ key: 'draft' })).toBeDefined()
+    expect(u.toasts).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('/enhance still mentions a version they ignored, and updates on and off switch the check', async ($, on) => {
+  const u = updates(on, NEXT, { latest: NEXT, told: '0.4.3' })
+  const run = async (args: string) => (await $.command.run({ command: 'enhance', args }) as any).text
+  expect(await run('')).toContain('Enhance 0.4.3 is out')
+  expect(await run('')).toContain(LINE)
+  expect(await run('updates off')).toContain('Update check: off')
+  expect(await run('')).not.toContain('is out')
+  expect(await run('')).toContain('new version (now: off)')
+  expect(await run('updates on')).toContain('Update check: on')
+  expect(u.urls).toEqual([])
+})
+
+test('a long or odd note is cut to one plain line', async ($, on) => {
+  const u = updates(on, { version: '0.4.3', note: `a\n\u001b[31mb ${'x'.repeat(300)}` })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await u.clock.advance(1000)
+  const { note } = u.saved.get('latest') as { note: string }
+  expect(note.length).toBe(120)
+  expect(/^[\x20-\x7e]+$/.test(note)).toBe(true)
+  await ui.unmount()
+})
+
+test('with Enhance on send on, the install line goes as it is', async ($, on) => {
+  const { sent, asked } = harness(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'always' })
+  await send($, LINE)
+  await send($, 'draw a tree')
+  expect(sent).toEqual([{ text: LINE, context: 0 }, { text: 'BETTER', context: 1 }])
+  expect(asked.length).toBe(1)
+  await ui.unmount()
+})

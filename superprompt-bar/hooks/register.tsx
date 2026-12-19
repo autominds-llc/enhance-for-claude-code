@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Mode } from '../types'
+import type { Mode, Offer } from '../types'
 
 const mode = atom({ plugin: 'superprompt-bar', key: 'mode' } as const, 'off' as Mode)
 const isBusy = atom({ plugin: 'superprompt-bar', key: 'isBusy' } as const, false)
@@ -9,6 +9,14 @@ const isBusy = atom({ plugin: 'superprompt-bar', key: 'isBusy' } as const, false
 const isReviewed = atom({ plugin: 'superprompt-bar', key: 'isReviewed' } as const, false)
 // What /enhance will send once its own command turn has ended ('' when nothing waits).
 const pending = atom({ plugin: 'superprompt-bar', key: 'pending' } as const, '')
+
+// The newer version to offer above the message box, or null.
+const offer = atom({ plugin: 'superprompt-bar', key: 'offer' } as const, null as Offer | null)
+
+// The line from the README. "Get it" puts it in the message box; it never comes from the web.
+const INSTALL_LINE = 'Install Enhance from https://github.com/autominds-llc/enhance-for-claude-code by following its INSTALL.md, and check that it works.'
+const LATEST_URL = 'https://raw.githubusercontent.com/autominds-llc/enhance-for-claude-code/main/latest.json'
+const DAY_MS = 24 * 60 * 60 * 1000
 
 // Only messages a person sent. Task notices, schedules and other sessions pass untouched.
 const FROM_PERSON = new Set(['composer', 'bridge', 'sdk'])
@@ -66,6 +74,99 @@ async function setAlways($: EngineInterface, to: Mode) {
   $.ui.toast(to === 'always' ? '⚡ Enhance on send: on. Pressing send now rewrites your message first.' : '⚡ Enhance on send: off')
 }
 
+// What the web file may say: a plain version number and one short sentence, shown as text and never sent to Claude.
+function readLatest(value: unknown): Offer | undefined {
+  const { version, note } = (value ?? {}) as { version?: unknown; note?: unknown }
+
+  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) {
+    return undefined
+  }
+
+  const line = typeof note === 'string' ? note.replace(/[^\x20-\x7e]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
+
+  return { version, note: line.length > 120 ? `${line.slice(0, 117)}...` : line }
+}
+
+function isNewer(a: string, b: string): boolean {
+  const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)]
+  const i = x.findIndex((n, at) => n !== y[at])
+
+  return i >= 0 && (x[i] ?? 0) > (y[i] ?? 0)
+}
+
+// The newer version this copy already knows about, unless the person skipped it or turned the check off.
+async function knownUpdate($: EngineInterface): Promise<Offer | undefined> {
+  if ((await $.store.get('updates')) === false) {
+    return undefined
+  }
+
+  const latest = readLatest(await $.store.get('latest'))
+
+  if (latest === undefined || (await $.store.get('skipped')) === latest.version) {
+    return undefined
+  }
+
+  const mine = readLatest(JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)))
+
+  return mine !== undefined && isNewer(latest.version, mine.version) ? latest : undefined
+}
+
+// Looks at one small file on GitHub, once a day at most, and tells the person once per version. It installs nothing.
+async function checkForUpdate($: EngineInterface) {
+  if ((await $.store.get('updates')) === false || (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'))) {
+    return
+  }
+
+  const now = await $.clock.now()
+  const last = Number((await $.store.get('checkedAt')) ?? 0)
+
+  if (now - last >= DAY_MS || last > now) {
+    // Saved first, so other open sessions and a failed check wait a day too.
+    await $.store.set('checkedAt', now)
+
+    const { ok, text } = await $.http.fetch(LATEST_URL, { timeoutMs: 10000 })
+    const latest = ok && text.length < 2000 ? readLatest(JSON.parse(text)) : undefined
+
+    if (latest !== undefined) {
+      await $.store.set('latest', latest)
+    }
+  }
+
+  const found = await knownUpdate($)
+
+  if (found !== undefined && (await $.store.get('told')) !== found.version) {
+    await $.store.set('told', found.version)
+    await update($, offer, () => found)
+  }
+}
+
+async function getUpdate($: EngineInterface) {
+  // Never write over something the person is typing.
+  if ((await $.prompt.read()).text.trim().length > 0) {
+    $.ui.toast('⚡ Send or clear what you typed first, then press Get it')
+
+    return
+  }
+
+  if (!(await $.prompt.fill({ text: INSTALL_LINE })).isFilled) {
+    $.ui.toast('⚡ Could not fill the message box. Type /enhance to see the line to paste.')
+
+    return
+  }
+
+  await update($, offer, () => null)
+  $.ui.toast('⚡ Press Enter to update. Claude asks before it changes anything.', { timeoutMs: 8000 })
+}
+
+async function skipUpdate($: EngineInterface) {
+  const now = await read($, offer)
+
+  if (now !== null) {
+    await $.store.set('skipped', now.version)
+    await update($, offer, () => null)
+  }
+}
+
 async function enhanceDraft($: EngineInterface) {
   if (await read($, isBusy)) {
     return
@@ -106,10 +207,13 @@ async function enhanceDraft($: EngineInterface) {
   }
 }
 
+const headline = ({ version, note }: Offer) => `⚡ Enhance ${version} is out${note.length > 0 ? `: ${note}` : '.'}`
+
 const HELP = `⚡ /enhance <your request>   rewrites it into an expert prompt, shows it, and sends it
 ⚡ /enhance on | off         switches "Enhance on send" (now: %s)
 When that's on, pressing send rewrites your message first.
-You can also add the word "enhance" to the start or end of any message.`
+You can also add the word "enhance" to the start or end of any message.
+⚡ /enhance updates on | off   checks GitHub once a day for a new version (now: %u)`
 
 async function sendPending($: EngineInterface) {
   const text = await read($, pending)
@@ -129,6 +233,9 @@ async function sendPending($: EngineInterface) {
 }
 
 export const register: Register = on => {
+  // Once each time Enhance loads, and only where its buttons are drawn, so scripts never start a check.
+  let hasChecked = false
+
   on('session.start', async ($, e, next) => {
     if ((await $.store.get('always')) === true) {
       await update($, mode, () => 'always' as const)
@@ -153,8 +260,20 @@ export const register: Register = on => {
       return { text: word === 'on' ? '⚡ Enhance on send: on. Pressing send now rewrites messages of three words or more first.' : '⚡ Enhance on send: off.', isTextDisplayOnly: true }
     }
 
+    // Only these exact words, so "/enhance update my resume" is still a request.
+    if (word === 'updates on' || word === 'updates off') {
+      await $.store.set('updates', word === 'updates on')
+      await update($, offer, now => (word === 'updates off' ? null : now))
+
+      return { text: word === 'updates on' ? '⚡ Update check: on. Enhance looks at GitHub about once a day and tells you when there is a new version.' : '⚡ Update check: off. Enhance makes no web connections of its own now.', isTextDisplayOnly: true }
+    }
+
     if (args.length === 0) {
-      return { text: HELP.replace('%s', (await read($, mode)) === 'always' ? 'on' : 'off'), isTextDisplayOnly: true }
+      const found = await knownUpdate($).catch(() => undefined)
+      const help = HELP.replace('%s', (await read($, mode)) === 'always' ? 'on' : 'off')
+        .replace('%u', (await $.store.get('updates')) === false ? 'off' : 'on')
+
+      return { text: found === undefined ? help : `${help}\n\n${headline(found)}\nTo get it, paste this:\n${INSTALL_LINE}`, isTextDisplayOnly: true }
     }
 
     $.ui.status('⚡ Enhancing your prompt…')
@@ -184,6 +303,13 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (e.command || e.isMeta || !FROM_PERSON.has(e.origin.kind)) {
+      return next(e)
+    }
+
+    // The install line goes as it is: it's already exact.
+    if (e.text.trim() === INSTALL_LINE) {
+      await update($, isReviewed, () => false)
+
       return next(e)
     }
 
@@ -238,11 +364,18 @@ export const register: Register = on => {
       return next(e)
     }
 
+    if (!hasChecked) {
+      hasChecked = true
+      // A failed check (no internet, a blocked site, a broken file) says nothing.
+      $.clock.after(1000, () => void checkForUpdate($).catch(() => undefined))
+    }
+
+    const found = await read($, offer)
     const now = await read($, mode)
     const busy = await read($, isBusy)
     const { Box, Button, Text } = $.ui.resolve(e)
 
-    return (
+    const buttons = (
       <Box flexWrap="wrap">
         <Text dimColor={now === 'off'}>⚡ </Text>
         <Button
@@ -258,6 +391,22 @@ export const register: Register = on => {
           variant={now === 'always' ? 'primary' : 'secondary'}
           onPress={() => setAlways($, now === 'always' ? 'off' : 'always')}
         />
+      </Box>
+    )
+
+    if (found === null) {
+      return buttons
+    }
+
+    return (
+      <Box flexDirection="column">
+        <Box flexWrap="wrap">
+          <Text>{headline(found)}  </Text>
+          <Button key="update" label="Get it" variant="primary" onPress={() => getUpdate($)} />
+          <Text> </Text>
+          <Button key="skip" label="Skip" variant="secondary" onPress={() => skipUpdate($)} />
+        </Box>
+        {buttons}
       </Box>
     )
   })

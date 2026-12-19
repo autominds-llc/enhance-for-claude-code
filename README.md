@@ -27,7 +27,7 @@ Claude tells you what it will add and waits for your yes. It takes a few minutes
 ## Is it safe?
 
 - It adds two folders to Claude's `skills` folder. It changes no settings, and deleting the folders removes it.
-- It has no tracking and makes no web connections of its own. Your request goes to Claude, as usual.
+- It has no tracking. About once a day it checks GitHub for a newer version. It sends nothing about you or your requests, though GitHub can see your internet address, as with any web visit. It never updates itself. Type `/enhance updates off` to stop the check.
 - It runs with the same access to your computer that Claude Code has. You can read [every step Claude follows](INSTALL.md) and [the code](superprompt-bar/hooks/register.tsx) first.
 - Its helper can search your saved Claude notes and the text files in the folder you're working in. What it finds becomes part of your Claude chat.
 
@@ -41,8 +41,8 @@ Each rewrite uses some of your own Claude usage.
 
 ## Other ways
 
-- **Install by hand:** download [Enhance-0.4.1.zip](Enhance-0.4.1.zip) and open the README inside. You need Claude Code 2.1.287 or later.
-- **Update:** paste the install line again.
+- **Install by hand:** download [Enhance-0.4.2.zip](Enhance-0.4.2.zip) and open the README inside. You need Claude Code 2.1.287 or later.
+- **Update:** Enhance tells you once when there's a new version. Press **Get it**, then Enter, and Claude asks before it changes anything. Or paste the install line again any time. Your on or off choice is kept.
 - **Remove:** tell Claude "Remove Enhance by following the INSTALL.md at https://github.com/autominds-llc/enhance-for-claude-code".
 
 Made by AutoMinds LLC, free under the [MIT license](LICENSE).
