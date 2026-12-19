@@ -57,8 +57,10 @@ const HIDDEN = `The user asked for this message to be enhanced with the superpro
 async function rewrite($: EngineInterface, rough: string): Promise<string | undefined> {
   const prompt = REWRITE + rough
   let r = await $.model.fork({ prompt })
+  // A chat's first message has nothing to fork, so it gets two plain tries; a fork that failed gets one.
+  const tries = !r.isAnswered && r.reason === 'nothing-to-fork' ? 2 : 1
 
-  if (!r.isAnswered && r.reason === 'nothing-to-fork') {
+  for (let i = 0; i < tries && !r.isAnswered && r.reason !== 'aborted'; i++) {
     r = await $.model.complete({ model: 'sonnet', prompt })
   }
 
@@ -72,6 +74,33 @@ async function setAlways($: EngineInterface, to: Mode) {
   await update($, mode, () => to)
   await $.store.set('always', to === 'always')
   $.ui.toast(to === 'always' ? '⚡ Enhance on send: on. Pressing send now rewrites your message first.' : '⚡ Enhance on send: off')
+}
+
+// The saved choice, read fresh each time: another chat may have switched it since this one started, and the
+// desktop app can start a chat long before its first message. Keeps the button's label in step.
+async function isAlways($: EngineInterface): Promise<boolean> {
+  const last = await read($, mode)
+  let to: Mode = last
+
+  try {
+    to = (await $.store.get('always')) === true ? 'always' : 'off'
+  } catch {
+    // Unreadable right now: keep the last known choice, so the message isn't skipped over it.
+  }
+
+  if (to !== last) {
+    await update($, mode, () => to)
+  }
+
+  return to === 'always'
+}
+
+// Scripts and helper programs (`claude -p`, the Agent SDK) never press send. The desktop app isn't one of them,
+// though its messages also arrive as 'sdk'.
+async function isScript($: EngineInterface): Promise<boolean> {
+  const entry = await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)
+
+  return (entry ?? '').startsWith('sdk')
 }
 
 // What the web file may say: a plain version number and one short sentence, shown as text and never sent to Claude.
@@ -237,9 +266,7 @@ export const register: Register = on => {
   let hasChecked = false
 
   on('session.start', async ($, e, next) => {
-    if ((await $.store.get('always')) === true) {
-      await update($, mode, () => 'always' as const)
-    }
+    await isAlways($)
 
     await $.command.register({
       name: 'enhance',
@@ -270,7 +297,7 @@ export const register: Register = on => {
 
     if (args.length === 0) {
       const found = await knownUpdate($).catch(() => undefined)
-      const help = HELP.replace('%s', (await read($, mode)) === 'always' ? 'on' : 'off')
+      const help = HELP.replace('%s', (await isAlways($)) ? 'on' : 'off')
         .replace('%u', (await $.store.get('updates')) === false ? 'off' : 'on')
 
       return { text: found === undefined ? help : `${help}\n\n${headline(found)}\nTo get it, paste this:\n${INSTALL_LINE}`, isTextDisplayOnly: true }
@@ -323,7 +350,7 @@ export const register: Register = on => {
     const asked = isAsked(e.text)
     const isLong = e.text.trim().split(/\s+/).length >= MIN_WORDS
 
-    if (!asked && !((await read($, mode)) === 'always' && isLong)) {
+    if (!asked && !(isLong && (await isAlways($)) && !(await isScript($)))) {
       return next(e)
     }
 
@@ -368,6 +395,7 @@ export const register: Register = on => {
       hasChecked = true
       // A failed check (no internet, a blocked site, a broken file) says nothing.
       $.clock.after(1000, () => void checkForUpdate($).catch(() => undefined))
+      $.clock.every(5000, () => void isAlways($).catch(() => undefined))
     }
 
     const found = await read($, offer)

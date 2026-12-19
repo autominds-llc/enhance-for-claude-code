@@ -35,13 +35,13 @@ Claude tells you what it will add and waits for your yes. It takes a few minutes
 
 - **`/enhance your request`** shows you the rewritten prompt and sends it right away. You can't edit it first.
 - **Enhance draft**, a button above the message box, rewrites what you've typed so you can edit it before you send it.
-- **Enhance on send** is off until you press its button or type `/enhance on`. While it's on, pressing send rewrites any message of three words or more and sends the new version, and it may do the same to prompts sent by scripts. Once you press send, don't count on being able to stop the rewrite; type `/enhance off` to turn it off.
+- **Enhance on send** is off until you press its button or type `/enhance on`. While it's on, pressing send rewrites any message of three words or more and sends the new version. It leaves most scripts and automatic jobs alone, but not all of them. Once you press send, don't count on being able to stop the rewrite; type `/enhance off` to turn it off.
 
 Each rewrite uses some of your own Claude usage.
 
 ## Other ways
 
-- **Install by hand:** download [Enhance-0.4.2.zip](Enhance-0.4.2.zip) and open the README inside. You need Claude Code 2.1.287 or later.
+- **Install by hand:** download [Enhance-0.4.3.zip](Enhance-0.4.3.zip) and open the README inside. You need Claude Code 2.1.287 or later.
 - **Update:** Enhance tells you once when there's a new version. Press **Get it**, then Enter, and Claude asks before it changes anything. Or paste the install line again any time. Your on or off choice is kept.
 - **Remove:** tell Claude "Remove Enhance by following the INSTALL.md at https://github.com/autominds-llc/enhance-for-claude-code".
 

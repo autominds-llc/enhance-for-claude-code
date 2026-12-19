@@ -1,4 +1,4 @@
 {
-  "version": "0.4.2",
-  "note": "it now tells you when there's a new version."
+  "version": "0.4.3",
+  "note": "fixes first messages that were sometimes sent without being rewritten."
 }

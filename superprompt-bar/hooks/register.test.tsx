@@ -28,7 +28,9 @@ function harness(on: any, answer: 'fork' | 'complete' | 'fail' = 'fork') {
           : { isAnswered: false, reason: 'api-error', usage: USAGE },
     }
   })
-  on('model.complete', () => ({ value: { isAnswered: true, text: 'BETTER2', usage: USAGE } }))
+  on('model.complete', () => ({
+    value: answer === 'fail' ? { isAnswered: false, reason: 'api-error', usage: USAGE } : { isAnswered: true, text: 'BETTER2', usage: USAGE },
+  }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   return { sent, asked }
@@ -252,4 +254,77 @@ test('with Enhance on send on, the install line goes as it is', async ($, on) =>
   expect(sent).toEqual([{ text: LINE, context: 0 }, { text: 'BETTER', context: 1 }])
   expect(asked.length).toBe(1)
   await ui.unmount()
+})
+
+// One chat whose saved settings other chats can change, the way they do on a real computer.
+function chat(on: any, start: Record<string, unknown> = {}, env: Record<string, string> = {}) {
+  const u = updates(on, { version: '0.0.1', note: '' }, start, env)
+  const sent: string[] = []
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('model.fork', () => ({ value: { isAnswered: false, reason: 'nothing-to-fork' } }))
+  on('model.complete', () => ({ value: { isAnswered: true, text: 'BETTER', usage: USAGE } }))
+  on('prompt.submit', (_: unknown, e: any) => {
+    sent.push(e.text)
+    return { text: e.text, context: e.context }
+  })
+  return { ...u, sent }
+}
+const START = { cwd: '/', surface: null, isInteractive: false } as const
+
+// The desktop app can start a chat well before the person types in it.
+test('Enhance on send, switched in another chat, reaches the first message of a chat that was already open', async ($, on) => {
+  const c = chat(on, { always: false })
+  await $.session.start(START)
+  c.saved.set('always', true)
+  await send($, 'draw a tree')
+  c.saved.set('always', false)
+  await send($, 'draw a house')
+  expect(c.sent).toEqual(['BETTER', 'draw a house'])
+})
+
+test('the button follows a switch made in another chat', async ($, on) => {
+  const c = chat(on, { always: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ key: 'always' }))?.text).toBe('Enhance on send: off')
+  c.saved.set('always', true)
+  await c.clock.advance(5000)
+  expect((await ui.find({ key: 'always' }))?.text).toBe('Enhance on send: on')
+  await ui.unmount()
+})
+
+test('Enhance on send leaves background programs alone; the word enhance still works there', async ($, on) => {
+  const c = chat(on, { always: true }, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' })
+  await $.session.start(START)
+  const script = (text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'sdk' } } as any)
+  await script('condense the tool payload below')
+  await script('draw a tree, enhance')
+  expect(c.sent).toEqual(['condense the tool payload below', 'BETTER'])
+})
+
+test('Enhance on send works in the desktop app, whose messages also arrive as sdk', async ($, on) => {
+  const c = chat(on, { always: true }, { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' })
+  await $.session.start(START)
+  await $.prompt.submit({ text: 'draw a tree', wait: false, origin: { kind: 'sdk' } } as any)
+  expect(c.sent).toEqual(['BETTER'])
+})
+
+test('one failed try on the first message is tried again before giving up', async ($, on) => {
+  mock.store(on)
+  const sent: string[] = []
+  let tries = 0
+  on('prompt.submit', (_: unknown, e: any) => {
+    sent.push(e.text)
+    return { text: e.text, context: e.context }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('model.fork', () => ({ value: { isAnswered: false, reason: 'nothing-to-fork' } }))
+  on('model.complete', () => ({
+    value: ++tries === 1 ? { isAnswered: false, reason: 'api-error', usage: USAGE } : { isAnswered: true, text: 'BETTER', usage: USAGE },
+  }))
+  await send($, 'draw a tree, enhance')
+  expect(sent).toEqual(['BETTER'])
+  expect(tries).toBe(2)
 })
