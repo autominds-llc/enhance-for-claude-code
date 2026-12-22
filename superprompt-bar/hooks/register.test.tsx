@@ -328,3 +328,95 @@ test('one failed try on the first message is tried again before giving up', asyn
   expect(sent).toEqual(['BETTER'])
   expect(tries).toBe(2)
 })
+
+// 0.4.4: nothing the person typed or pasted may be lost on the way to Claude.
+const LOG = ['why does this fail', 'Traceback (most recent call last):', '  File "sync.py", line 61', 'SyncError: 409 {"id":"ord_7731"}', 'giving up pending=1204'].join('\n')
+
+function watched(on: any, answer: string | (() => string) = 'BETTER') {
+  mock.store(on)
+  const sent: { text: string; context: string }[] = []
+  const toasts: string[] = []
+  const box = { text: '' }
+  on('prompt.submit', (_: unknown, e: any) => {
+    sent.push({ text: e.text, context: (e.context ?? []).join('\n') })
+    return { text: e.text, context: e.context }
+  })
+  on('model.fork', () => ({ value: { isAnswered: true, text: typeof answer === 'string' ? answer : answer(), usage: USAGE } }))
+  on('ui.toast', (_: unknown, e: any) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('prompt.read', () => ({ value: { text: box.text, cursor: 0 } }))
+  on('prompt.fill', (_: unknown, e: any) => {
+    box.text = e.text
+    return { isFilled: true, text: e.text, cursor: 0 }
+  })
+  return { sent, toasts, box }
+}
+
+test('a pasted log goes along word for word under the rewrite: send, /enhance and Enhance draft', async ($, on) => {
+  const w = watched(on)
+  await send($, `enhance: ${LOG}`)
+  expect(w.sent[0]?.text.startsWith('BETTER\n\n')).toBe(true)
+  expect(w.sent[0]?.text.endsWith(LOG)).toBe(true)
+  expect((await $.command.run({ command: 'enhance', args: LOG })).text).toContain(LOG)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  w.box.text = LOG
+  await ui.press({ key: 'draft' })
+  expect(w.box.text.endsWith(LOG)).toBe(true)
+  // Pressing it again must not stack a second copy.
+  await ui.press({ key: 'draft' })
+  expect(w.box.text.split('ord_7731').length).toBe(2)
+  await ui.unmount()
+})
+
+test('a link, @file or [Image #1] the rewrite dropped comes along; one it kept adds nothing', async ($, on) => {
+  let better = 'BETTER'
+  const w = watched(on, () => better)
+  for (const text of ['sum up https://a.co/x?id=7', 'explain @src/main.ts to me', 'what is wrong in [Image #1]', 'fix [Pasted text #2 +40 lines] now']) {
+    await send($, `enhance: ${text}`)
+    expect(w.sent.at(-1)?.text).toContain(text)
+  }
+  better = 'Explain @src/main.ts step by step'
+  await send($, 'enhance: explain @src/main.ts to me')
+  expect(w.sent.at(-1)?.text).toBe(better)
+})
+
+test('Claude is told the original words, so the rewrite can not widen them unseen', async ($, on) => {
+  const w = watched(on)
+  await send($, 'draw a purple tree, enhance')
+  expect(w.sent[0]?.text).toBe('BETTER')
+  expect(w.sent[0]?.context).toContain('draw a purple tree')
+  const r = await $.command.run({ command: 'enhance', args: 'draw a purple tree' })
+  expect(r.context?.join('\n')).toContain('draw a purple tree')
+})
+
+test('typing while Enhance draft works is never overwritten', async ($, on) => {
+  const w = watched(on, () => {
+    w.box.text = 'draw a tree and a river'
+    return 'BETTER'
+  })
+  w.box.text = 'draw a tree'
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'draft' })
+  expect(w.box.text).toBe('draw a tree and a river')
+  expect(w.toasts.at(-1)).toContain('kept what you typed')
+  await ui.unmount()
+})
+
+test('an enhanced draft counts as reviewed when edited, not when replaced by another message', async ($, on) => {
+  const draft = 'Draw one bare winter oak with charcoal, heavy trunk, thin branches, and no leaves'
+  const w = watched(on, draft)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  w.box.text = 'draw a tree'
+  await ui.press({ key: 'draft' })
+  await send($, `${draft.replace('oak', 'elm')}. Make it large, enhance`)
+  expect(w.sent.at(-1)?.text).toContain('winter elm')
+  w.box.text = 'draw a tree'
+  await ui.press({ key: 'draft' })
+  await send($, 'plan a dinner for six with charcoal grilling, enhance')
+  expect(w.sent.at(-1)?.text).toBe(draft)
+  expect(w.sent.at(-1)?.context).toContain('plan a dinner')
+  await ui.unmount()
+})

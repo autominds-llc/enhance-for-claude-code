@@ -1,4 +1,4 @@
 {
-  "version": "0.4.3",
-  "note": "fixes first messages that were sometimes sent without being rewritten."
+  "version": "0.4.4",
+  "note": "keeps logs, code and links you paste, and fixes three smaller bugs."
 }

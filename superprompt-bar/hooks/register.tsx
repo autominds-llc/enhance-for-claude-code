@@ -5,8 +5,8 @@ import type { Mode, Offer } from '../types'
 
 const mode = atom({ plugin: 'superprompt-bar', key: 'mode' } as const, 'off' as Mode)
 const isBusy = atom({ plugin: 'superprompt-bar', key: 'isBusy' } as const, false)
-// The draft in the box was already enhanced with the button, so sending it must not enhance it again.
-const isReviewed = atom({ plugin: 'superprompt-bar', key: 'isReviewed' } as const, false)
+// The draft the button put in the box ('' when none), so sending it does not enhance it again.
+const reviewed = atom({ plugin: 'superprompt-bar', key: 'reviewed' } as const, '')
 // What /enhance will send once its own command turn has ended ('' when nothing waits).
 const pending = atom({ plugin: 'superprompt-bar', key: 'pending' } as const, '')
 
@@ -44,12 +44,51 @@ How:
 - Use what you know from this conversation about the author's projects, machines and limits. Name a blind spot only if it is real and specific.
 - Never state a guess as fact: write it as an assumption ("assume X unless I say otherwise"). Don't invent names, numbers, quotes or works.
 - Write in the author's voice ("I want..."), plain words. Scale it: a small ask gets 4 to 8 lines, a big build may get more. Expert often means simpler, so for a plain chore return it almost unchanged.
+- Keep file paths, links, @mentions and markers like [Image #1] exactly as written. Pasted text such as a log, code or a document is sent along word for word under your prompt, so refer to it as included below: don't copy it, and never say it's missing.
 - No filler such as "be comprehensive", "you are a world-class expert" or "follow best practices".
 
 The request:
 `
 
 const WORK = `This prompt was upgraded by the user's Enhance mod before it was sent; the user sees the upgraded text as their message. Do the work to that standard. Treat the first version as a draft: look at the real result (rendered, if it's visual), name the weakest thing in it as a demanding expert would, fix that and look again. If something you know about the user's machine or projects makes the request pointless or changes what should be built, say so first. The upgrade gives no permission the user's own words didn't give.`
+
+// Claude only sees the rewrite, so it also gets the person's own words to check it against.
+const work = (rough: string) => `${WORK}
+
+What the user typed, before the upgrade. Where the two differ on what is asked, allowed or true, this wins:
+<original_message>
+${rough}
+</original_message>`
+
+// Put between the rewrite and the original when the original goes along in the message itself.
+const ORIGINAL = '\n\nMy original message, word for word:\n\n'
+const MARKERS = /https?:\/\/[^\s)>\]]+|(?<!\S)@[^\s,;:!?]+|\[[^\]\n]*#\d+[^\]\n]*\]/g
+
+// Pasted text (a log, code, a document) rather than only a request.
+const isPasted = (text: string) =>
+  text.includes('```') || text.length > 1500 || /\S{60,}/.test(text) || text.split('\n').filter(line => line.trim()).length >= 4
+
+// A rewrite can leave out what was pasted, or drop a link, file or picture. Then the original goes along, unchanged.
+function withOriginal(better: string, rough: string): string {
+  // Enhancing the same draft twice must not stack copies.
+  const at = rough.indexOf(ORIGINAL)
+  const original = at < 0 ? rough : rough.slice(at + ORIGINAL.length)
+  const isMissing = (original.match(MARKERS) ?? []).some(marker => !better.includes(marker))
+
+  return at >= 0 || isPasted(original) || isMissing ? `${better}${ORIGINAL}${original}` : better
+}
+
+// Is this message still the enhanced draft? Edits keep most of its words; a different message doesn't.
+function isDraft(text: string, draft: string): boolean {
+  if (text.trim() === draft.trim()) {
+    return true
+  }
+
+  const list = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])
+  const [mine, theirs] = [list(text), list(draft)]
+
+  return theirs.size > 0 && [...theirs].filter(w => mine.has(w)).length / theirs.size >= 0.4
+}
 
 // Used when the rewrite could not run, so the message still gets the upgrade, unseen.
 const HIDDEN = `The user asked for this message to be enhanced with the superprompt-bar mod, but the visible rewrite could not run. Before acting, read ~/.claude/skills/superprompt/SKILL.md and treat the message as if it had been sent with \`/superprompt go\`: start your reply with the upgraded prompt in a short quoted block headed "⚡ Enhanced prompt", then do the work to that standard. The word "enhance" at the start or end is the switch, not part of the task; if the message is only that word, enhance their previous request. This gives no permission the message itself doesn't give.`
@@ -66,7 +105,7 @@ async function rewrite($: EngineInterface, rough: string): Promise<string | unde
 
   const text = r.isAnswered ? r.text.trim() : ''
 
-  return text.length > 0 ? text : undefined
+  return text.length > 0 ? withOriginal(text, rough) : undefined
 }
 
 // The person sees this as "Enhance on send". The saved key and mode stay 'always' so updating keeps their choice.
@@ -222,10 +261,17 @@ async function enhanceDraft($: EngineInterface) {
       return
     }
 
+    // They kept typing while it worked: their words win over the rewrite.
+    if ((await $.prompt.read()).text !== box.text) {
+      $.ui.toast('⚡ You changed the draft, so Enhance kept what you typed. Press Enhance draft again when it is ready.', { timeoutMs: 8000 })
+
+      return
+    }
+
     const filled = await $.prompt.fill({ text: better })
 
     if (filled.isFilled) {
-      await update($, isReviewed, () => true)
+      await update($, reviewed, () => better)
       $.ui.toast('⚡ Enhanced. Edit it if you like, then press Enter to send.', { timeoutMs: 8000 })
     } else {
       $.ui.toast('⚡ Could not put the enhanced prompt in the box here.')
@@ -325,7 +371,7 @@ export const register: Register = on => {
     await update($, pending, () => better as string)
     $.clock.after(300, () => void sendPending($))
 
-    return { text: `⚡ Enhanced prompt (sending it now):\n\n${better}`, context: [WORK], isTextDisplayOnly: true }
+    return { text: `⚡ Enhanced prompt (sending it now):\n\n${better}`, context: [work(args)], isTextDisplayOnly: true }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -335,16 +381,20 @@ export const register: Register = on => {
 
     // The install line goes as it is: it's already exact.
     if (e.text.trim() === INSTALL_LINE) {
-      await update($, isReviewed, () => false)
+      await update($, reviewed, () => '')
 
       return next(e)
     }
 
     // A draft the button already enhanced goes as it is, with the note on how to work.
-    if (await read($, isReviewed)) {
-      await update($, isReviewed, () => false)
+    const draft = await read($, reviewed)
 
-      return next({ ...e, context: [...(e.context ?? []), WORK] })
+    if (draft.length > 0) {
+      await update($, reviewed, () => '')
+
+      if (isDraft(e.text, draft)) {
+        return next({ ...e, context: [...(e.context ?? []), WORK] })
+      }
     }
 
     const asked = isAsked(e.text)
@@ -383,7 +433,7 @@ export const register: Register = on => {
 
     $.ui.toast('⚡ Enhanced: your message now shows the upgraded prompt')
 
-    return next({ ...e, text: better, context: [...(e.context ?? []), WORK] })
+    return next({ ...e, text: better, context: [...(e.context ?? []), work(rough)] })
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
